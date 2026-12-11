@@ -243,7 +243,7 @@ async function loadSentences(){
 
 async function loadSongs(){
   const data = await apiGet({action:'list', type:'song'});
-  songs = Array.isArray(data) ? data : [];
+  songs = Array.isArray(data) ? data.filter(s => s && s.songTitle) : [];
 }
 
 function setNav(view){
@@ -267,13 +267,33 @@ function render(){
   else renderList(content);
 }
 
+function shuffleArr(a){
+  a = a.slice();
+  for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+  return a;
+}
+// Mélange : on alterne les catégories (une phrase de chacune à tour de rôle), ordre aléatoire dans chaque catégorie
+function mixByCategory(list){
+  const groups = {};
+  list.forEach(s => { const k = s.category || 'Général'; (groups[k] = groups[k] || []).push(s); });
+  const lists = shuffleArr(Object.values(groups)).map(shuffleArr);
+  const out = [];
+  let i = 0, left = true;
+  while(left){
+    left = false;
+    for(const l of lists){ if(i < l.length){ out.push(l[i]); left = true; } }
+    i++;
+  }
+  return out;
+}
+
 function buildReviewQueue(){
   const today = todayStr();
   const due = sentences.filter(s => s.nextReview <= today && (categoryFilter==='all' || (s.category||'Général')===categoryFilter));
   const limit = getDailyLimit();
   const already = getReviewedToday().count;
   const remaining = Math.max(0, limit - already);
-  reviewQueue = due.slice(0, remaining);
+  reviewQueue = mixByCategory(due).slice(0, remaining);
   reviewIndex = 0;
   currentAnswered = false;
 }
