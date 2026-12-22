@@ -389,6 +389,26 @@ function renderReviewCard(content, filterHtml, limitHtml){
   wireDailyLimit();
 }
 
+async function editEntry(item, isSong){
+  const fr = prompt('Phrase en français :', item.fr);
+  if(fr === null) return false;
+  const en = prompt('Phrase en anglais :', item.en);
+  if(en === null) return false;
+  const nf = fr.trim(), ne = en.trim();
+  if(!nf || !ne){ alert('Les deux champs doivent être remplis.'); return false; }
+  const params = {action:'update', id:item.id, fr:nf, en:ne};
+  if(isSong) params.type = 'song';
+  try{ await apiGet(params); }
+  catch(e){ alert("Erreur de connexion, la modification n'a pas été enregistrée."); return false; }
+  const orig = (isSong ? songs : sentences).find(x=>x.id===item.id);
+  if(orig){ orig.fr = nf; orig.en = ne; }
+  item.fr = nf; item.en = ne;
+  return true;
+}
+function editedNoteHtml(item){
+  return `<div class="feedback good">✏️ Phrase corrigée :<br>${escapeHtml(item.fr)}<br>${escapeHtml(item.en)}</div>`;
+}
+
 async function checkAnswer(item){
   if(currentAnswered) return;
   currentAnswered = true;
@@ -437,7 +457,12 @@ async function checkAnswer(item){
     </div>
   `;
   const row = document.querySelector('.row');
-  row.innerHTML = `<button class="primary" id="next-btn">${reviewIndex+1 < reviewQueue.length ? 'Phrase suivante' : 'Terminer'}</button>`;
+  row.innerHTML = `<button class="primary" id="next-btn">${reviewIndex+1 < reviewQueue.length ? 'Phrase suivante' : 'Terminer'}</button><button class="secondary" id="edit-btn">✏️ Corriger la phrase</button>`;
+  document.getElementById('edit-btn').onclick = async ()=>{
+    if(await editEntry(item, false)){
+      document.getElementById('feedback-zone').insertAdjacentHTML('beforeend', editedNoteHtml(item));
+    }
+  };
   document.getElementById('next-btn').onclick = ()=>{
     reviewIndex++;
     currentAnswered = false;
@@ -493,19 +518,26 @@ Comme un mini-supermarché...	Like a mini supermarket...	anglais quotidien"></te
   document.getElementById('bulk-btn').onclick = async ()=>{
     const raw = document.getElementById('bulk-input').value;
     const feedback = document.getElementById('bulk-feedback');
-    const lines = raw.split('\n').map(l=>l.trim()).filter(l=>l.length>0);
+    // On ignore les titres de sections : (Verse 1), (Chorus), [Refrain]...
+    const lines = raw.split('\n').map(l=>l.trim()).filter(l=>l.length>0 && !/^[\(\[].*[\)\]]$/.test(l));
     const items = [];
     let skipped = 0;
-    lines.forEach(line=>{
+    const hasSeparator = lines.some(l => l.includes('\t') || l.includes(' | '));
+    if(!hasSeparator){
+      // Format "alterné" : une ligne en anglais, puis sa traduction en français, etc.
+      for(let k=0; k+1<lines.length; k+=2){
+        items.push({en: lines[k], fr: lines[k+1], songTitle, artist});
+      }
+      if(lines.length % 2 === 1) skipped++;
+    } else lines.forEach(line=>{
       let parts;
       if(line.includes('\t')) parts = line.split('\t');
       else if(line.includes(' | ')) parts = line.split(' | ');
       else { skipped++; return; }
       const fr = (parts[0]||'').trim();
       const en = (parts[1]||'').trim();
-      const category = (parts[2]||'').trim() || 'Général';
       if(!fr || !en){ skipped++; return; }
-      items.push({fr, en, category});
+      items.push({fr, en, songTitle, artist});
     });
     if(items.length===0){
       feedback.innerHTML = `<div class="feedback bad">Aucune ligne reconnue. Vérifie le format.</div>`;
@@ -543,7 +575,7 @@ function renderList(content){
         </select>
       </td>
       <td>${s.nextReview<=today ? "<span class=\"badge due\">Aujourd'hui</span>" : s.nextReview}</td>
-      <td><button class="del" data-id="${s.id}">✕</button></td>
+      <td style="white-space:nowrap;"><button class="del edit" data-id="${s.id}" title="Modifier" style="color:var(--accent-dark);">✏️</button><button class="del" data-id="${s.id}" title="Supprimer">✕</button></td>
     </tr>
   `).join('');
   content.innerHTML = `
@@ -590,7 +622,13 @@ function renderList(content){
       }
     };
   });
-  content.querySelectorAll('.del').forEach(btn=>{
+  content.querySelectorAll('.edit').forEach(btn=>{
+    btn.onclick = async ()=>{
+      const s = sentences.find(x=>x.id===btn.getAttribute('data-id'));
+      if(s && await editEntry(s, false)) renderList(document.getElementById('content'));
+    };
+  });
+  content.querySelectorAll('.del:not(.edit)').forEach(btn=>{
     btn.onclick = async ()=>{
       const id = btn.getAttribute('data-id');
       try{
@@ -873,7 +911,12 @@ async function checkSongAnswer(item){
   }
   feedbackZone.innerHTML = `<div class="feedback ${isCorrect?'good':'bad'}">${bodyHtml}</div>`;
   const row = content_lastRow();
-  row.innerHTML = `<button class="primary" id="song-next-btn">${songReviewIndex+1 < songReviewQueue.length ? 'Ligne suivante' : 'Terminer'}</button>`;
+  row.innerHTML = `<button class="primary" id="song-next-btn">${songReviewIndex+1 < songReviewQueue.length ? 'Ligne suivante' : 'Terminer'}</button><button class="secondary" id="song-edit-btn">✏️ Corriger la ligne</button>`;
+  document.getElementById('song-edit-btn').onclick = async ()=>{
+    if(await editEntry(item, true)){
+      document.getElementById('song-feedback-zone').insertAdjacentHTML('beforeend', editedNoteHtml(item));
+    }
+  };
   document.getElementById('song-next-btn').onclick = ()=>{
     songReviewIndex++;
     songAnswered = false;
@@ -907,7 +950,7 @@ function renderSongsAdd(content){
 
     <hr>
     <h3>Import en masse (pour coller tout un couplet d'un coup)</h3>
-    <p class="hint">Une ligne par vers : français, une tabulation (ou " | "), puis l'anglais. Le titre et le chanteur saisis au-dessus s'appliquent à toutes les lignes.</p>
+    <p class="hint">Deux formats possibles : (1) une ligne par vers : français, " | ", puis anglais ; (2) collez directement les paroles alternées : une ligne en anglais, puis sa traduction en français, etc. (les titres comme "(Verse 1)" sont ignorés). Le titre et le chanteur saisis au-dessus s'appliquent à toutes les lignes.</p>
     <textarea id="song-bulk-input" rows="6" placeholder="Je marche seul dans la nuit	I walk alone in the night
 Rien ne peut m'arrêter	Nothing can stop me"></textarea>
     <div id="song-bulk-feedback"></div>
@@ -989,7 +1032,7 @@ function renderSongsList(content){
       <td>${escapeHtml(s.fr)}${(s.correctStreak||0)>=5 ? ' <span class="badge mastered">maîtrisée</span>' : ''}</td>
       <td>${escapeHtml(s.en)}</td>
       <td>${s.nextReview<=today ? "<span class=\"badge due\">Aujourd'hui</span>" : s.nextReview}</td>
-      <td><button class="del" data-id="${s.id}">✕</button></td>
+      <td style="white-space:nowrap;"><button class="del edit" data-id="${s.id}" title="Modifier" style="color:var(--accent-dark);">✏️</button><button class="del" data-id="${s.id}" title="Supprimer">✕</button></td>
     </tr>
   `).join('');
   content.innerHTML = `
@@ -1013,7 +1056,13 @@ function renderSongsList(content){
       renderSongsList(document.getElementById('content'));
     };
   }
-  content.querySelectorAll('.del').forEach(btn=>{
+  content.querySelectorAll('.edit').forEach(btn=>{
+    btn.onclick = async ()=>{
+      const s = songs.find(x=>x.id===btn.getAttribute('data-id'));
+      if(s && await editEntry(s, true)) renderSongsList(document.getElementById('content'));
+    };
+  });
+  content.querySelectorAll('.del:not(.edit)').forEach(btn=>{
     btn.onclick = async ()=>{
       const id = btn.getAttribute('data-id');
       try{
