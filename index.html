@@ -518,26 +518,19 @@ Comme un mini-supermarché...	Like a mini supermarket...	anglais quotidien"></te
   document.getElementById('bulk-btn').onclick = async ()=>{
     const raw = document.getElementById('bulk-input').value;
     const feedback = document.getElementById('bulk-feedback');
-    // On ignore les titres de sections : (Verse 1), (Chorus), [Refrain]...
-    const lines = raw.split('\n').map(l=>l.trim()).filter(l=>l.length>0 && !/^[\(\[].*[\)\]]$/.test(l));
+    const lines = raw.split('\n').map(l=>l.trim()).filter(l=>l.length>0);
     const items = [];
     let skipped = 0;
-    const hasSeparator = lines.some(l => l.includes('\t') || l.includes(' | '));
-    if(!hasSeparator){
-      // Format "alterné" : une ligne en anglais, puis sa traduction en français, etc.
-      for(let k=0; k+1<lines.length; k+=2){
-        items.push({en: lines[k], fr: lines[k+1], songTitle, artist});
-      }
-      if(lines.length % 2 === 1) skipped++;
-    } else lines.forEach(line=>{
+    lines.forEach(line=>{
       let parts;
       if(line.includes('\t')) parts = line.split('\t');
       else if(line.includes(' | ')) parts = line.split(' | ');
       else { skipped++; return; }
       const fr = (parts[0]||'').trim();
       const en = (parts[1]||'').trim();
+      const category = (parts[2]||'').trim() || 'Général';
       if(!fr || !en){ skipped++; return; }
-      items.push({fr, en, songTitle, artist});
+      items.push({fr, en, category});
     });
     if(items.length===0){
       feedback.innerHTML = `<div class="feedback bad">Aucune ligne reconnue. Vérifie le format.</div>`;
@@ -988,10 +981,18 @@ Rien ne peut m'arrêter	Nothing can stop me"></textarea>
       feedback.innerHTML = `<div class="feedback bad">Merci d'indiquer le titre de la chanson.</div>`;
       return;
     }
-    const lines = raw.split('\n').map(l=>l.trim()).filter(l=>l.length>0);
+    // On ignore les titres de sections : (Verse 1), (Chorus), [Refrain]...
+    const lines = raw.split('\n').map(l=>l.trim()).filter(l=>l.length>0 && !/^[\(\[].*[\)\]]$/.test(l));
     const items = [];
     let skipped = 0;
-    lines.forEach(line=>{
+    const hasSeparator = lines.some(l => l.includes('\t') || l.includes(' | '));
+    if(!hasSeparator){
+      // Format alterné : une ligne en anglais, puis sa traduction en français, etc.
+      for(let k=0; k+1<lines.length; k+=2){
+        items.push({en: lines[k], fr: lines[k+1], songTitle, artist});
+      }
+      if(lines.length % 2 === 1) skipped++;
+    } else lines.forEach(line=>{
       let parts;
       if(line.includes('\t')) parts = line.split('\t');
       else if(line.includes(' | ')) parts = line.split(' | ');
